@@ -1,0 +1,346 @@
+//#version 130
+#ifdef GL_ES
+precision mediump float;
+#else
+#endif
+
+// Fragment - Whole texture    for FBO texture
+uniform sampler2D tex;
+uniform sampler2D texU;
+uniform sampler2D texV;
+uniform sampler2D texMask0;
+uniform sampler2D texMask1;
+uniform sampler2D texMask2;
+uniform sampler2D texMask3;
+
+varying vec2 v_TexCoordinate;
+varying float v_ViewRotate;
+
+uniform float fRateDraw;
+uniform vec2 texSize;
+uniform int texformat;  //FNGLCOLOR  (0:Luminace, 1:YUV, 2:RGB, 3:RGBA, 4:YUV_NV12)
+uniform int texFlip; 	//FLIP (0:none, 1:flipX, 2:flipY, 3:flipX,Y)
+// 색조정
+uniform float fColorBri,fColorSat,fColorCon,fColorHue, fColorGamma;
+
+/// TOOLs      //////////////////////////////////
+// '%' 계산 (나머지)
+int remainder( int a, int b) {
+	return int(a-(b * int(a/b)));
+}
+// texture Size 계산 (GLES 버전별 호환성처리)
+vec2 getTexutreSize(sampler2D sam, int lod) {
+#ifdef GL_ES
+	return texSize;
+#else
+	return textureSize(sam, lod);
+#endif
+}
+// color값 넘는것(0.0<, >1.0) 에 대해서 circurate처리.
+vec4 min_color( vec4 color ) {
+	return vec4( max(0.0, color.r), max(0.0, color.g), max(0.0, color.b), color.a);
+}
+vec4 max_color( vec4 color ) {
+	return vec4( min(1.0, color.r), min(1.0, color.g), min(1.0, color.b), color.a);
+}
+/////////////////////////////////////////////////
+
+
+
+vec2 getRotCoord( vec2 vCoordOrg) {
+	bool bFlipX = false;
+	bool bFlipY = false;
+
+
+	int nFlipMask = texFlip;
+	if( remainder(nFlipMask,2)>0 ) bFlipX = true;
+	if( (nFlipMask/2)>0 ) bFlipY = true;
+
+	vec2 vNewCoord = vCoordOrg;
+	if( bFlipY) vNewCoord=vec2( vNewCoord.x, 1.0-vNewCoord.y);
+	if( bFlipX) vNewCoord=vec2( 1.0 -vNewCoord.x, vNewCoord.y);
+
+
+	if( v_ViewRotate == 90.0 ) {
+		vNewCoord = vec2( vNewCoord.y, 1.0 -vNewCoord.x);
+	} else if( v_ViewRotate == 180.0 ) {
+		vNewCoord = vec2( 1.0 -vNewCoord.x, 1.0 -vNewCoord.y);
+	} else if( v_ViewRotate == 270.0 ) {
+		vNewCoord = vec2( 1.0 -vNewCoord.y, vNewCoord.x);
+	}
+	return vNewCoord;
+}
+
+
+
+
+
+
+
+// 1-1, YUV to RGBA
+vec4 getRGB_fromYUV( vec2 vTexCoord) {
+  float y = texture2D(tex,  vTexCoord).r;
+  float u = texture2D(texU, vTexCoord).r;
+  float v = texture2D(texV, vTexCoord).r;
+
+  /*
+  // type1
+  y = 1.1643 * (y - 0.0625);
+  u = u - 0.5;
+  v = v - 0.5;
+  float r = y + 1.5958 * v;
+  float g = y - 0.39173 * u - 0.81290 * v;
+  float b = y + 2.017 * u;
+  */
+
+  // type2
+  float r = y + 1.14 * v;
+  float g = y - 0.395 * u - 0.581 * v;
+  float b = y + 2.033 * u;
+
+  if( vTexCoord.x > 0.5) {
+	return vec4( r,g,b, 1.0);
+  } else {
+	return vec4( y,u,v, 1.0);
+  }
+}
+
+// 1-2, YUV(NV12) to RGBA
+vec4 getRGB_fromYUVNV12( vec2 vTexCoord) {
+	float y = texture2D(tex,  vTexCoord).r;
+	float u = texture2D(texU, vTexCoord).r -0.5;
+	float v = texture2D(texU, vTexCoord).a -0.5;
+
+	float r = y + 1.5958 * v;
+	float g = y - 0.39173 * u - 0.81290 * v;
+	float b = y + 2.017 * u;
+	return vec4( r,g,b, 1.0);
+}
+
+
+// Y값만 확인.
+float getOutY( vec2 offset) {
+	vec2 vCoord = v_TexCoordinate.xy;
+	float fY = texture2D(tex, getRotCoord( vCoord) +offset).r;
+	return fY;
+}
+
+// 1-3, colorFormat별  RGBA 변환. (yuv, yuvnv12등)
+vec4 getRGB( sampler2D texture, vec2 offsetXV ) {
+	vec4 vColor = vec4(0);
+	if( texformat == 4 ) { // YUV_NV12
+		vColor = getRGB_fromYUVNV12( v_TexCoordinate.xy + offsetXV);
+	} else if( texformat == 2 ) { // RGB24
+		vColor = texture2D(texture, v_TexCoordinate.xy + offsetXV);
+	} else if( texformat == 1 ) { // YUV
+		vColor = getRGB_fromYUV( v_TexCoordinate.xy + offsetXV);
+	} else {
+		float y = getOutY(vec2(0));
+		vColor = vec4(y,y,y, 1);
+	}
+	return vColor;
+}
+
+
+// (변경된)'Y' 에 UV mix하여  RGB 변환.
+vec4 ConvertYUV( float y, vec2 vTexCoord) {
+	vec4 vColor = vec4(0);
+	float u=0.0,v=0.0;
+	if( texformat==2  ||  texformat==3) {  // RGB24(2), RGB32(3)
+		vColor = texture2D(tex, vTexCoord);
+		return vColor;
+	} else if( texformat == 4) { 					// YUV NV12 (16bpp)
+		u = texture2D(texU, vTexCoord).r -0.5;
+		v = texture2D(texU, vTexCoord).a -0.5;
+	} else if( texformat == 1) {		 			// YUV 422 (16bpp)
+		y = 1.1643 * (y - 0.0625);
+		u = texture2D(texU, vTexCoord).r -0.5;
+		v = texture2D(texV, vTexCoord).r -0.5;
+	} else {
+		vColor = vec4(y,y,y, 1);
+		return vColor;
+	}
+
+	vColor = vec4(
+		y + 1.5958 * v 	//R
+		,y - 0.39173 * u - 0.81290 * v //G
+		,y + 2.017 * u // B
+		, 1.0);
+
+	//vColor=vec4(y,y,y, 1);
+	return vColor;
+}
+
+vec4 getOutColor( vec2 offset) {
+	// 2, Calc YUV, YUV_NV12
+	vec4 vOutColor;
+	if( texformat!=2) { //YUV_NV12
+		//vOutColor=ConvertYUV( getOutY( offset), v_TexCoordinate.xy +offset);
+		vOutColor=ConvertYUV( getOutY( offset), getRotCoord(v_TexCoordinate.xy) +offset);
+	} else { // RGB24
+		vOutColor=texture2D(tex, v_TexCoordinate.xy +offset);
+	}
+	return vOutColor;
+}
+
+
+
+// 2-1, Bright(밝기)
+vec4 ApplyBrightness( vec4 color,  float fValue) {
+	return max_color(vec4(color.rgb + (fValue-0.5), 1.0));
+}
+// 2-2, Contrast(대조/대비)
+vec4 ApplyContrast( vec4 color, float fValue) {
+  vec4 pixelColor;
+  pixelColor.rgb = ((color.rgb - 0.5) * (fValue+0.5)) + 0.5;
+  pixelColor.a = 1.0;
+  return pixelColor;
+}
+// 2-3, Saturation(포화도, 채도)
+vec4 ApplySaturation( vec4 color, float fValue) {
+	vec3 gray = vec3(dot(vec3(0.2126, 0.7152, 0.0722), color.rgb));
+	return vec4( mix(gray, color.rgb, (fValue*2.0)), 1.0);
+}
+// 2-4, ColorShift
+vec4 ApplyHueShift( vec4 color_org, float fAdjust ) {
+    highp vec4 color = color_org;
+    const highp vec3  kRGBToYPrime = vec3 (0.299, 0.587, 0.114);
+    const highp vec3  kRGBToI      = vec3 (0.595716, -0.274453, -0.321263);
+    const highp vec3  kRGBToQ      = vec3 (0.211456, -0.522591, 0.31135);
+
+    const highp vec3  kYIQToR     = vec3 (1.0, 0.9563, 0.6210);
+    const highp vec3  kYIQToG     = vec3 (1.0, -0.2721, -0.6474);
+    const highp vec3  kYIQToB     = vec3 (1.0, -1.1070, 1.7046);
+
+    highp float   YPrime  = dot (color.rgb, kRGBToYPrime);
+    highp float   I       = dot (color.rgb, kRGBToI);
+    highp float   Q       = dot (color.rgb, kRGBToQ);
+    highp float   hue     = atan (Q, I);
+    highp float   chroma  = sqrt (I * I + Q * Q);
+
+    #define M_PI 3.1415926535897932384626433832795
+    hue += (M_PI *2.0 *(fAdjust + 0.5) );
+
+    Q = chroma * sin (hue);
+    I = chroma * cos (hue);
+    highp vec3    yIQ   = vec3 (YPrime, I, Q);
+    return vec4( dot (yIQ, kYIQToR), dot (yIQ, kYIQToG), dot (yIQ, kYIQToB), color.a );
+}
+
+// 2-5, 감마값 조정.
+vec4 ApplyGamma( vec4 color,  float fValue) {
+	return vec4(pow(color.rgb, vec3(0.5/fValue)), color.a);
+}
+
+
+// 3-1, 3x3 Matrix 연산.
+vec4 CalcMat3x3( sampler2D sam, mat3 matKeranel,  float stepPX, vec2 offsetCoord) {
+	float fSum =0.0;
+	vec2 vStep = stepPX / (getTexutreSize(sam,0).xy);
+	for( int i=0; i<9; i++ ) {
+		vec2 vOffset = vStep * vec2( float(remainder(i,3)-1), float(i/3-1) );
+		float tmp = getOutY( vOffset+offsetCoord);
+		fSum +=tmp *matKeranel[i/3][remainder(i,3)];
+	}
+	return ConvertYUV( fSum, v_TexCoordinate.xy +offsetCoord);
+}
+// 3-2, 필터 - 모자이크 처리.
+vec4 ApplyMosaic( vec2 uv) {
+	vec2 vCoord = getRotCoord(v_TexCoordinate.xy);
+	float fRate = getTexutreSize(tex,0).x / getTexutreSize(tex,0).y;
+	uv.x = uv.x/fRate;
+	vec2 coord = vec2(floor(vCoord.x/uv.x)+0.5, floor(vCoord.y/uv.y)+0.8) *uv ;
+	return getOutColor( coord -vCoord);
+}
+vec4 ApplyMosaic2( vec2 uv, vec2 vTexCoord) {
+	float fRate = getTexutreSize(tex,0).x / getTexutreSize(tex,0).y;
+	uv.x = uv.x/fRate;
+	vec2 coord = vec2(floor(vTexCoord.x/uv.x), floor(vTexCoord.y/uv.y)) *uv ;
+	return getOutColor( coord -vTexCoord.xy);
+}
+
+
+// 3-3, 필터 - 퍼지blur 처리.
+vec4 ApplyFuzzyBlur( float fRatio, vec2 offset) {
+	const float ff = 9.0;
+	mat3 kernel = mat3( 1.0/ff,1.0/ff,1.0/ff,
+		1.0/ff,1.0/ff,1.0/ff,
+		1.0/ff,1.0/ff,1.0/ff );
+	return CalcMat3x3( tex, kernel, fRatio, offset);
+}
+// 3-4, 필터 - 가우시안blur 처리.
+vec4 ApplyGaussianBlur(float fRatio, vec2 vOffset) {
+	vec4 vColor=vec4(0);
+	const int offset = 7; // Maximum range taking effect
+
+	mat3 offsetScales = mat3(  0.159576912161, 0.147308056121, 0.115876621105,
+        0.0776744219933, 0.0443683338718, 0.0215963866053,
+        0.00895781211794, 0.0044299121055113265, 0.0 );
+    vec4 summedColor = vec4(0.0); // We best take a large value now
+    float overallAlpha = 0.0; // The actual end alpha
+
+    vec4 fetchedColor = getOutColor( vec2(0) );
+    float scaleWithAlpha = fetchedColor.a * offsetScales[0][0];
+    summedColor += fetchedColor*scaleWithAlpha;
+    overallAlpha += scaleWithAlpha;
+	float fOffset = fRatio/getTexutreSize(tex,0).y;
+    for(int i=0; i<offset; i++) {
+		float fBlur = 0.14* (float(i+1)); //(1.0 - 0.14*i);  //vBlurRatio[i]
+
+		vec4 fetchedColor = getOutColor( vec2(0.0, fBlur)*-fOffset +vOffset);
+        float scaleWithAlpha = fetchedColor.a * offsetScales[0][i+1];
+
+        summedColor += fetchedColor*scaleWithAlpha;
+        overallAlpha += scaleWithAlpha;
+		fetchedColor = getRGB(tex, vec2(0.0, fBlur)*fOffset );
+
+        scaleWithAlpha = fetchedColor.a * offsetScales[0][i+1];
+        summedColor += fetchedColor*scaleWithAlpha;
+        overallAlpha += scaleWithAlpha;
+    }
+
+    if (overallAlpha <= 0.0)
+        return vec4(0,0,0,0);
+    else
+    {
+        summedColor /= overallAlpha;
+        return vec4(summedColor.xyz, overallAlpha);
+    }
+}
+
+// 3-5, 필터 - 하이라이트 처리
+ vec4 ApplyHighLight(float fAmount) {
+	// 밝기+
+	return ApplyBrightness( getOutColor(vec2(0)), 1.0 +fAmount);
+}
+
+
+void main() {
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	//  'Y' 에 대해서만 필터 계산... (영역확인)
+	// 1, [전체] Filter 적용.  (Blur, Sharpness)
+	// 2, [영역] Mask layer Filter적용  (Mosaic, Blur, HighLight)
+	//// E1.Mosaic 범위	: 0.0 ~ 0.040
+	//// E2.Blur범위 		: 0.0 ~ 1.5
+	//// E3.Sharpness범위 	: 0.0 ~ 1.0
+	//// E4.HighLight범위 	: 0.0 ~ 3.0
+	//// E5.EdgeDet범위 	: 0.0 ~ 5.0
+	//// 효과 mask 처리.
+
+	float fMask1 = texture2D(texMask1, v_TexCoordinate.xy).r *0.04;
+	float fMask2 = texture2D(texMask2, v_TexCoordinate.xy ).r *30.0;
+	float fMask3 = texture2D(texMask3, v_TexCoordinate.xy ).r *1.0;
+
+	if( fMask1>0.0 ) gl_FragColor = ApplyMosaic( vec2(fMask1) );
+	else gl_FragColor = ConvertYUV( getOutY(vec2(0)), getRotCoord(v_TexCoordinate.xy) );
+    
+	// 3, [전체] 색보정 효과 적용.
+	if(fColorBri!=0.5) gl_FragColor = ApplyBrightness( gl_FragColor, fColorBri); 	// 밝기 (0.0 ~ 0.5 ~ 1.0)
+	if(fColorSat!=0.5) gl_FragColor = ApplySaturation( gl_FragColor, fColorSat);	// 채도 (0.0 ~ 0.5 ~ 1.0)
+	if(fColorCon!=0.5) gl_FragColor = ApplyContrast( gl_FragColor, fColorCon);		// 대비 (0.0 ~ 0.5 ~ 1.0)
+	if(fColorHue!=0.5) gl_FragColor = ApplyHueShift( gl_FragColor, fColorHue);  // 컬러Shift (0.0 ~ 0.5 ~ 1.0)
+	if(fColorGamma!=0.5) gl_FragColor = ApplyGamma( gl_FragColor, fColorGamma);  // 감마 (0.0 ~ 0.5 ~ 1.0)
+
+}
+

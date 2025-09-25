@@ -1,0 +1,169 @@
+//#version 120 es
+#ifdef GL_ES
+precision mediump float;
+#else
+#endif
+
+// Fragment - Single texture
+uniform sampler2D tex;
+uniform sampler2D texU;
+uniform sampler2D texV;
+//uniform sampler2D texMask0;
+//uniform sampler2D texMask1; 		// Mosaic
+//uniform sampler2D texMask2; 		// Blur
+//uniform sampler2D texMask3; 		// Sharpen
+uniform sampler2D texMask4; 		// Ghost mask
+
+varying vec2 v_TexCoordinate;
+varying float v_ViewRotate;
+uniform float fRateDraw;
+uniform vec2 texSize;
+uniform int texformat;  //FNGLCOLOR  (0:Luminace, 1:YUV, 2:RGB, 3:RGBA, 4:YUV_NV12,  5:FNLUMINANCE_MONOCHROME)
+uniform int texFlip;     //FLIP (0:none, 1:flipX, 2:flipY, 3:flipX,Y)
+uniform int texUsesMask;
+uniform float fAlpha;
+uniform float fColorHue; 	// color Hue (0.0~1.0);
+
+vec2 vTexCoord;
+
+/// TOOLs      //////////////////////////////////
+// '%' 계산 (나머지)
+int remainder( int a, int b) {
+    return int(a-(b * int(a/b)));
+}
+int getBit(int num_org, int b){
+	int bit = 0;
+	int num = num_org;
+	for(int i = 8-1; i >= 0; i--){
+		if(num >=  int(pow(2.0,float(i))) ){
+			num = num - int(pow(2.0,float(i)) );
+			if(i==b){
+				bit = 1;
+			}
+		}
+	}
+	return bit;
+}
+
+/////////////////////////////////////////////////
+
+vec2 getRotCoord( vec2 vCoordOrg) {
+    bool bFlipX = false;
+    bool bFlipY = false;
+    int nFlipMask = texFlip;
+
+    if( remainder(nFlipMask,2)>0 ) bFlipX = true;
+    if( (nFlipMask/2)>0 ) bFlipY = true;
+
+    vec2 vNewCoord = vCoordOrg;
+    if( bFlipY) vNewCoord=vec2( vNewCoord.x, 1.0-vNewCoord.y);
+    if( bFlipX) vNewCoord=vec2( 1.0 -vNewCoord.x, vNewCoord.y);
+
+    if( v_ViewRotate == 90.0 ) {
+        vNewCoord = vec2( vNewCoord.y, 1.0 -vNewCoord.x);
+    } else if( v_ViewRotate == 180.0 ) {
+        vNewCoord = vec2( 1.0 -vNewCoord.x, 1.0 -vNewCoord.y);
+    } else if( v_ViewRotate == 270.0 ) {
+        vNewCoord = vec2( 1.0 -vNewCoord.y, vNewCoord.x);
+    }
+    return vNewCoord;
+}
+
+
+
+vec4 calcYUVtoRGB( float y,float u,float v) {
+	 return vec4(
+        y + 1.5958 * v     //R
+        ,y - 0.39173 * u - 0.81290 * v //G
+        ,y + 2.017 * u // B
+        , 1.0);
+}
+
+float getColorMonochrome( sampler2D sample, vec2 vCoord, float texWidth) {
+	//float texSize = texSize.x;// 8.;
+	vec2 uv = vCoord;
+	uv.x = uv.x;
+	float fColor = texture2D(sample, uv).r;
+	//gl_FragColor = vec4( vColor,0.0,0.0, 1.0);
+	///////////// 여기까지 texture >> color 완료.. //////////////////
+
+	/// color 1byte(0xc0) > 8bit로 나눠서 출력...
+	if( true) {
+		float nX2 = mod( vTexCoord.x/8.0, 1.0/texWidth) *texWidth;
+		nX2  = 7.0-floor( nX2 *8.0); 		// 0. ~ 1.0
+		nX2=min( nX2, 7.0);  nX2=max( nX2, 0.0);
+		fColor = float(getBit( int(fColor *255.0), int(nX2)));
+	}
+
+	return fColor;
+}
+
+vec4 getColor(sampler2D sample, vec2 vCoord) {
+	vec4 vColor = vec4(0);
+	//vCoord.x /= 2.0;
+	float y = texture2D(sample, vCoord).r;
+	float u=0.0,v=0.0;
+    if( texformat==2  || texformat==3) {
+        vColor = texture2D(sample, vCoord);
+    } else if( texformat==1) {
+        y = 1.1643 * (y - 0.0625);
+        u = texture2D(texU, vCoord).r -0.5;
+        v = texture2D(texV, vCoord).r -0.5;
+        vColor = calcYUVtoRGB(y,u,v);
+    } else if( texformat==4) {
+        u = texture2D(texU, vCoord).r -0.5;
+        v = texture2D(texU, vCoord).r -0.5;
+        vColor = calcYUVtoRGB(y,u,v);
+    } else {
+		vColor = vec4(y,y,y, 1.0);
+	}
+	vColor.a = vColor.a*fAlpha;
+
+	if(texformat==5 ) {
+		float y = getColorMonochrome(sample, vCoord, texSize.x);
+		vColor = vec4(y,y,y, y);
+	}
+
+	return vColor;
+}
+
+vec4 ApplyHueShift( vec4 color, float fAdjust ) {
+     vec3  kRGBToYPrime = vec3 (0.299, 0.587, 0.114);
+     vec3  kRGBToI      = vec3 (0.596, -0.275, -0.321);
+     vec3  kRGBToQ      = vec3 (0.212, -0.523, 0.311);
+
+     vec3  kYIQToR     = vec3 (1.0, 0.956, 0.621);
+     vec3  kYIQToG     = vec3 (1.0, -0.272, -0.647);
+     vec3  kYIQToB     = vec3 (1.0, -1.107, 1.704);
+
+    float   YPrime  = dot (color.rgb, kRGBToYPrime);
+    float   I       = dot (color.rgb, kRGBToI);
+    float   Q       = dot (color.rgb, kRGBToQ);
+    float   hue     = atan (Q, I);
+    float   chroma  = sqrt (I * I + Q * Q);
+
+    #define M_PI 3.1415926535897932384626433832795
+    float hueAdjust = M_PI *2.0 *(fAdjust-0.5);
+    hue += hueAdjust;
+
+    Q = chroma * sin (hue);
+    I = chroma * cos (hue);
+    vec3    yIQ   = vec3 (YPrime, I, Q);
+    return vec4( dot (yIQ, kYIQToR), dot (yIQ, kYIQToG), dot (yIQ, kYIQToB), color.a );
+}
+
+
+void main() {
+	vTexCoord.xy = getRotCoord(v_TexCoordinate.xy);
+	gl_FragColor = getColor( tex, vTexCoord );
+	gl_FragColor = ApplyHueShift( gl_FragColor, fColorHue);
+
+	if( texUsesMask==1  ) {
+		float fGhostColor = 1.0-getColorMonochrome(texMask4, vTexCoord, texSize.x);
+		fGhostColor = fGhostColor *fAlpha;
+		gl_FragColor.a = fGhostColor;
+    }
+
+}
+
+
