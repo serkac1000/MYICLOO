@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:background="#f5f5f5">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Timer Settings"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:textColor="#333"
+        android:layout_marginBottom="24dp"
+        android:gravity="center" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Stop recording after:"
+        android:textSize="18sp"
+        android:textColor="#666"
+        android:layout_marginBottom="8dp" />
+
+    <Spinner
+        android:id="@+id/timer_spinner"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginBottom="32dp"
+        android:background="@android:drawable/spinner_background"
+        android:padding="12dp" />
+
+    <Button
+        android:id="@+id/start_recording_button"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="Start Recording"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:textColor="#ffffff"
+        android:background="@drawable/button_background"
+        android:layout_marginTop="16dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Fixed: Changed from 29s timer to options:\n• No use (immediate)\n• 3 seconds\n• 5 seconds\n• 10 seconds"
+        android:textSize="14sp"
+        android:textColor="#888"
+        android:layout_marginTop="32dp"
+        android:padding="16dp"
+        android:background="#e8f5e8"
+        android:textAlignment="center" />
+
+</LinearLayout>
