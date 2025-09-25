@@ -68,9 +68,9 @@ app.get('/api/structure', async (req, res) => {
     }
 });
 
-app.get('/api/file/*', async (req, res) => {
+app.get('/api/file', async (req, res) => {
     try {
-        const filePath = req.params[0];
+        const filePath = req.query.path;
         const fullPath = path.resolve(filePath);
         
         // Security check - ensure file is within project directory

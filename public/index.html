@@ -402,7 +402,7 @@
             contentElement.innerHTML = '<div class="loading">Loading file content...</div>';
             
             try {
-                const response = await fetch(`/api/file/${encodeURIComponent(filePath)}`);
+                const response = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`);
                 const data = await response.json();
                 
                 if (data.error) {
